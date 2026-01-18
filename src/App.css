@@ -1,0 +1,181 @@
+/* =========================
+   Global reset
+   ========================= */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+/* =========================
+   Scrollbars
+   ========================= */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgba(156, 163, 175, 0.4);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(156, 163, 175, 0.6);
+}
+
+/* =========================
+   Message bubbles
+   ========================= */
+
+.message {
+  max-width: 70%;
+  min-width: 200px;
+  font-size: 14px;
+  line-height: 1.6;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.message p {
+  margin: 0 0 12px 0;
+}
+
+.message p:last-child {
+  margin-bottom: 0;
+}
+
+/* =========================
+   Tables inside chat
+   ========================= */
+
+.chat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.chat-table th,
+.chat-table td {
+  padding: 12px;
+  text-align: left;
+}
+
+.chat-table th {
+  font-weight: 600;
+}
+
+.chat-table-wrapper {
+  overflow-x: auto;
+  margin: 16px 0;
+}
+
+/* =========================
+   Headings inside chat
+   ========================= */
+
+.chat-content h2 {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 16px 0 12px;
+}
+
+.chat-content h3 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 16px 0 8px;
+}
+
+.chat-content h4 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 12px 0 8px;
+}
+
+/* =========================
+   Lists
+   ========================= */
+
+.chat-bullet {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.chat-numbered {
+  display: flex;
+  gap: 8px;
+  margin-left: 16px;
+  margin-bottom: 8px;
+}
+
+/* =========================
+   Input area
+   ========================= */
+
+textarea {
+  line-height: 1.5;
+}
+
+textarea:disabled {
+  cursor: not-allowed;
+}
+
+/* =========================
+   Buttons
+   ========================= */
+
+button {
+  font-family: inherit;
+}
+
+button:disabled {
+  opacity: 0.6;
+}
+
+/* =========================
+   Loading dots animation
+   ========================= */
+
+@keyframes bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-10px);
+  }
+}
+
+.loading-dot {
+  animation: bounce 1.4s infinite;
+}
+
+.loading-dot.delay-1 {
+  animation-delay: 0.2s;
+}
+
+.loading-dot.delay-2 {
+  animation-delay: 0.4s;
+}
+
+/* =========================
+   Utility
+   ========================= */
+
+.no-select {
+  user-select: none;
+}
