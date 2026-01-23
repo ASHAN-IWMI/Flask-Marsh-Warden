@@ -510,7 +510,7 @@ def serve_static(path):
 
 if __name__ == '__main__':
     # Start Flask server
-    port = int(os.getenv("PORT", 5000))
+    port = int(os.getenv("PORT", 5001))
     
     # Check if index file exists
     if not os.path.exists(INDEX_FILE):

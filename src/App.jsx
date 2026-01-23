@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://127.0.0.1:5000';
+const API_URL = 'http://127.0.0.1:5001';
 
 // Helper function to render markdown-style text
 const renderFormattedText = (text, isDark = false) => {
@@ -164,6 +164,7 @@ function App() {
   const [showSourcesPanel, setShowSourcesPanel] = useState(false);
   const [currentSources, setCurrentSources] = useState([]);
   const [useQueryExpansion, setUseQueryExpansion] = useState(true);
+  const [typingMessages, setTypingMessages] = useState({}); // Track typing state for each message
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -172,7 +173,7 @@ function App() {
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages]);
+  }, [messages, typingMessages]);
 
   useEffect(() => {
     initializeApp();
@@ -219,7 +220,6 @@ function App() {
       }
     } catch (error) {
       console.error('Error fetching models:', error);
-      // UPDATED: Changed to DeepSeek-V3 and GPT-OSS-20B
       setAvailableModels([
         { key: 'deepseek-v3', name: 'DeepSeek-V3', type: 'deepseek', is_current: true },
         { key: 'gpt-oss-20b', name: 'GPT-OSS-20B', type: 'openai', is_current: false }
@@ -274,11 +274,14 @@ function App() {
           text: msg.content,
           isUser: msg.role === 'user',
           sources: msg.sources || [],
-          timestamp: msg.timestamp
+          timestamp: msg.timestamp,
+          isTypingComplete: true // All loaded messages are complete
         }));
         
         setMessages(uiMessages);
         setCurrentSessionId(sessionId);
+        // Clear any typing states when loading session
+        setTypingMessages({});
       }
     } catch (error) {
       console.error('Error loading session:', error);
@@ -286,12 +289,41 @@ function App() {
         setMessages([
           { 
             id: 1, 
-            text: "Welcome to the Research Assistant! 🌊 I'm here to help you with aquatic research, conservation strategies, hydrological analysis, and ecosystem management. Upload your research documents and ask me anything!",
-            isUser: false 
+            text: "Welcome to the Wetland Conservation and Policy Advisory Assistant (WCPA)! 🌿 I'm here to support evidence-based decision-making for wetland conservation, restoration, and governance. I can help you with policy analysis, conservation strategies, ecosystem services, and IWMI research insights. Upload your documents and ask me anything!",
+            isUser: false,
+            isTypingComplete: true
           }
         ]);
       }
     }
+  };
+
+  // Function to simulate typing effect
+  const typeMessage = (messageId, fullText, speed = 20) => {
+    return new Promise((resolve) => {
+      let currentText = '';
+      let index = 0;
+      
+      const typeCharacter = () => {
+        if (index < fullText.length) {
+          currentText += fullText.charAt(index);
+          setTypingMessages(prev => ({
+            ...prev,
+            [messageId]: currentText
+          }));
+          index++;
+          setTimeout(typeCharacter, speed);
+        } else {
+          // Mark message as complete when typing is done
+          setMessages(prev => prev.map(msg => 
+            msg.id === messageId ? { ...msg, isTypingComplete: true } : msg
+          ));
+          resolve();
+        }
+      };
+      
+      typeCharacter();
+    });
   };
 
   const switchModel = async (modelKey) => {
@@ -317,7 +349,8 @@ function App() {
         const systemMessage = {
           id: Date.now(),
           text: `✅ Switched to ${data.model_info.name} model`,
-          isUser: false
+          isUser: false,
+          isTypingComplete: true
         };
         setMessages(prev => [...prev, systemMessage]);
       }
@@ -332,7 +365,8 @@ function App() {
     const userMessage = {
       id: Date.now(),
       text: inputText,
-      isUser: true
+      isUser: true,
+      isTypingComplete: true
     };
 
     setMessages(prev => [...prev, userMessage]);
@@ -356,21 +390,30 @@ function App() {
       const data = await response.json();
 
       if (response.ok) {
+        const aiMessageId = Date.now() + 1;
         const aiMessage = {
-          id: Date.now() + 1,
+          id: aiMessageId,
           text: data.response,
           isUser: false,
           sources: data.sources || [],
-          retrievalStats: data.retrieval_stats
+          retrievalStats: data.retrieval_stats,
+          isTypingComplete: false // Start with typing incomplete
         };
 
+        // Add the message immediately but mark it as typing
         setMessages(prev => [...prev, aiMessage]);
+        
+        // Start typing animation
+        await typeMessage(aiMessageId, data.response, 15); // 15ms per character
+        
+        // Update the message to mark as complete (handled in typeMessage)
         await loadSessions();
       } else {
         const errorMessage = {
           id: Date.now() + 1,
           text: `Error: ${data.error || 'Failed to get response'}`,
-          isUser: false
+          isUser: false,
+          isTypingComplete: true
         };
         setMessages(prev => [...prev, errorMessage]);
       }
@@ -379,7 +422,8 @@ function App() {
       const errorMessage = {
         id: Date.now() + 1,
         text: `❌ ${error.message}`,
-        isUser: false
+        isUser: false,
+        isTypingComplete: true
       };
       setMessages(prev => [...prev, errorMessage]);
     } finally {
@@ -395,15 +439,17 @@ function App() {
         body: JSON.stringify({ session_id: currentSessionId })
       });
       
-      const newSessionId = `research-session-${Date.now()}`;
+      const newSessionId = `wcpa-session-${Date.now()}`;
       setCurrentSessionId(newSessionId);
       setMessages([
         { 
           id: 1, 
-          text: "Welcome to the Research Assistant! 🌊 I'm here to help you with aquatic research, conservation strategies, hydrological analysis, and ecosystem management. Upload your research documents and ask me anything!",
-          isUser: false 
+          text: "Welcome to the Wetland Conservation and Policy Advisory Assistant (WCPA)! 🌿 I'm here to support evidence-based decision-making for wetland conservation, restoration, and governance. I can help you with policy analysis, conservation strategies, ecosystem services, and IWMI research insights. Upload your documents and ask me anything!",
+          isUser: false,
+          isTypingComplete: true
         }
       ]);
+      setTypingMessages({}); // Clear typing states
       
       await loadSessions();
     } catch (error) {
@@ -438,17 +484,16 @@ function App() {
   const getModelIcon = (modelKey) => {
     const model = availableModels.find(m => m.key === modelKey);
     if (model) {
-      // Return different icons based on model type
-      if (model.key === 'deepseek-v3') return '🧠'; // Brain icon for DeepSeek-V3
-      if (model.key === 'gpt-oss-20b') return '🔬'; // Microscope for GPT-OSS-20B
+      if (model.key === 'deepseek-v3') return '🧠';
+      if (model.key === 'gpt-oss-20b') return '🔬';
       return model.type === 'deepseek' ? '🧠' : '🔬';
     }
-    return '🌊';
+    return '🌿';
   };
 
   const getCurrentModelName = () => {
     const model = availableModels.find(m => m.key === selectedModel);
-    return model ? model.name : 'Research Assistant';
+    return model ? model.name : 'WCPA Assistant';
   };
 
   const showSources = (sources) => {
@@ -456,15 +501,16 @@ function App() {
     setShowSourcesPanel(true);
   };
 
-  // Research color theme - updated to aquatic blue theme
-  const researchColors = {
-    primary: '#1a759f',      // Deep ocean blue
-    secondary: '#168aad',    // Medium blue
-    accent: '#52b788',       // Green accent for balance
-    deepBlue: '#184e77',     // Darker blue
-    lightBlue: '#76c893',    // Light green-blue
-    lightBg: '#f0f9ff',      // Very light blue
-    darkBg: '#0a2342',       // Dark navy blue
+  // Wetland Conservation color theme
+  const conservationColors = {
+    primary: '#1a759f',
+    secondary: '#168aad',
+    accent: '#52b788',
+    deepBlue: '#184e77',
+    wetlandGreen: '#40916c',
+    earthBrown: '#a68a64',
+    lightBg: '#f0f9ff',
+    darkBg: '#0a2342',
   };
 
   // Fixed Send Icon component
@@ -486,6 +532,15 @@ function App() {
     );
   };
 
+  // Helper to get display text for a message (handles typing)
+  const getMessageDisplayText = (message) => {
+    if (message.isUser || message.isTypingComplete) {
+      return message.text;
+    }
+    // For AI messages that are still typing
+    return typingMessages[message.id] || '...';
+  };
+
   return (
     <div style={{
       display: 'flex',
@@ -493,7 +548,7 @@ function App() {
       width: '100vw',
       overflow: 'hidden',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-      backgroundColor: darkMode ? researchColors.darkBg : researchColors.lightBg,
+      backgroundColor: darkMode ? conservationColors.darkBg : conservationColors.lightBg,
       color: darkMode ? '#f9fafb' : '#111827'
     }}>
       {/* Connection Status Banner */}
@@ -511,7 +566,7 @@ function App() {
           fontWeight: '500',
           zIndex: 1000
         }}>
-          {connectionStatus === 'checking' ? '🔄 Connecting to research backend...' : `❌ Backend disconnected. Make sure Flask is running on ${API_URL}`}
+          {connectionStatus === 'checking' ? '🔄 Connecting to WCPA backend...' : `❌ Backend disconnected. Make sure Flask is running on ${API_URL}`}
         </div>
       )}
 
@@ -536,7 +591,7 @@ function App() {
             justifyContent: 'space-between',
             alignItems: 'center'
           }}>
-            <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '600' }}>📚 Research Sources</h3>
+            <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '600' }}>📚 Conservation Sources</h3>
             <button
               onClick={() => setShowSourcesPanel(false)}
               style={{
@@ -613,7 +668,7 @@ function App() {
               <button onClick={handleNewChat} style={{
                 width: '100%',
                 padding: '12px',
-                backgroundColor: researchColors.primary,
+                backgroundColor: conservationColors.primary,
                 border: 'none',
                 borderRadius: '8px',
                 display: 'flex',
@@ -626,15 +681,15 @@ function App() {
                 color: '#ffffff',
                 transition: 'background-color 0.2s'
               }}>
-                <span style={{ fontSize: '20px' }}>🌊</span>
-                New Research Discussion
+                <span style={{ fontSize: '20px' }}>🌿</span>
+                New Conservation 
               </button>
             </div>
 
             {/* Chat Sessions */}
             <div style={{ flex: 1, overflow: 'auto', padding: '16px' }}>
               <div style={{ fontSize: '12px', fontWeight: '600', marginBottom: '12px', color: darkMode ? '#9ca3af' : '#6b7280', textTransform: 'uppercase' }}>
-                💬 Research Discussions ({sessions.length})
+                💬 Recent chat ({sessions.length})
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {sessions.map((session) => (
@@ -649,7 +704,7 @@ function App() {
                       borderRadius: '8px',
                       cursor: 'pointer',
                       border: `1px solid ${session.session_id === currentSessionId 
-                        ? researchColors.primary 
+                        ? conservationColors.primary 
                         : 'transparent'}`,
                       transition: 'all 0.2s',
                       display: 'flex',
@@ -702,7 +757,7 @@ function App() {
               </div>
             </div>
 
-            {/* Model Selection - UPDATED SECTION with new model names */}
+            {/* Model Selection */}
             <div style={{ padding: '16px', borderTop: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}` }}>
               <div style={{ fontSize: '12px', fontWeight: '600', marginBottom: '12px', color: darkMode ? '#9ca3af' : '#6b7280', textTransform: 'uppercase' }}>
                 🤖 AI Models
@@ -714,10 +769,10 @@ function App() {
                   style={{
                     padding: '12px',
                     backgroundColor: selectedModel === 'deepseek-v3'
-                      ? researchColors.primary
+                      ? conservationColors.primary
                       : (darkMode ? '#1f2937' : '#f9fafb'),
                     border: `1px solid ${selectedModel === 'deepseek-v3' 
-                      ? researchColors.primary 
+                      ? conservationColors.primary 
                       : (darkMode ? '#374151' : '#e5e7eb')}`,
                     borderRadius: '8px',
                     display: 'flex',
@@ -740,7 +795,7 @@ function App() {
                       fontSize: '12px',
                       color: selectedModel === 'deepseek-v3' ? '#dbeafe' : (darkMode ? '#9ca3af' : '#6b7280')
                     }}>
-                      Advanced conversation & analysis
+                      Advanced analysis
                     </div>
                   </div>
                 </button>
@@ -751,10 +806,10 @@ function App() {
                   style={{
                     padding: '12px',
                     backgroundColor: selectedModel === 'gpt-oss-20b'
-                      ? researchColors.deepBlue
+                      ? conservationColors.deepBlue
                       : (darkMode ? '#1f2937' : '#f9fafb'),
                     border: `1px solid ${selectedModel === 'gpt-oss-20b' 
-                      ? researchColors.deepBlue 
+                      ? conservationColors.deepBlue 
                       : (darkMode ? '#374151' : '#e5e7eb')}`,
                     borderRadius: '8px',
                     display: 'flex',
@@ -777,7 +832,7 @@ function App() {
                       fontSize: '12px',
                       color: selectedModel === 'gpt-oss-20b' ? '#dbeafe' : (darkMode ? '#9ca3af' : '#6b7280')
                     }}>
-                      Scientific research & analysis
+                      Advance analysis
                     </div>
                   </div>
                 </button>
@@ -787,7 +842,7 @@ function App() {
             {/* Query Settings */}
             <div style={{ padding: '16px', borderTop: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}` }}>
               <div style={{ fontSize: '12px', fontWeight: '600', marginBottom: '12px', color: darkMode ? '#9ca3af' : '#6b7280', textTransform: 'uppercase' }}>
-                ⚙️ Research Settings
+                ⚙️ Conservation Settings
               </div>
               <div style={{
                 display: 'flex',
@@ -814,7 +869,7 @@ function App() {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    backgroundColor: useQueryExpansion ? researchColors.primary : '#9ca3af',
+                    backgroundColor: useQueryExpansion ? conservationColors.primary : '#9ca3af',
                     transition: '.4s',
                     borderRadius: '24px'
                   }}>
@@ -833,7 +888,7 @@ function App() {
                 </label>
               </div>
               <div style={{ fontSize: '12px', color: darkMode ? '#9ca3af' : '#6b7280', marginTop: '8px' }}>
-                Expands scientific terminology for better research retrieval
+                Expands conservation terminology for better policy analysis
               </div>
             </div>
 
@@ -841,7 +896,7 @@ function App() {
             {uploadedDocs.length > 0 && (
               <div style={{ padding: '16px', borderTop: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}` }}>
                 <div style={{ fontSize: '12px', fontWeight: '600', marginBottom: '12px', color: darkMode ? '#9ca3af' : '#6b7280', textTransform: 'uppercase' }}>
-                  📄 Research Documents ({uploadedDocs.length})
+                  📄 Conservation Documents ({uploadedDocs.length})
                 </div>
                 <div style={{ maxHeight: '150px', overflowY: 'auto' }}>
                   {uploadedDocs.slice(0, 8).map((doc, idx) => (
@@ -879,15 +934,15 @@ function App() {
                   width: '8px',
                   height: '8px',
                   borderRadius: '50%',
-                  backgroundColor: connectionStatus === 'connected' ? researchColors.primary : '#ef4444'
+                  backgroundColor: connectionStatus === 'connected' ? conservationColors.primary : '#ef4444'
                 }} />
-                <span>Research DB: {connectionStatus === 'connected' ? 'Connected' : 'Disconnected'}</span>
+                <span>WCPA DB: {connectionStatus === 'connected' ? 'Connected' : 'Disconnected'}</span>
               </div>
               {systemStats && (
                 <>
                   <div>Documents indexed: {systemStats.index?.total_chunks || 0}</div>
                   <div>Search mode: Hybrid retrieval</div>
-                  <div>Research sessions: {systemStats.sessions?.total || 0}</div>
+                  <div>Policy sessions: {systemStats.sessions?.total || 0}</div>
                 </>
               )}
             </div>
@@ -902,62 +957,64 @@ function App() {
         flexDirection: 'column',
         overflow: 'hidden',
         minWidth: 0,
-        marginTop: connectionStatus !== 'connected' ? '32px' : '0'
+        marginTop: connectionStatus !== 'connected' ? '32px' : '0',
+        paddingBottom: '96px' /* Add padding for fixed input area */
       }}>
         {/* Header */}
-        <header style={{
-          height: '64px',
-          minHeight: '64px',
-          borderBottom: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`,
+        {/* Header */}
+<header style={{
+  height: '64px',
+  minHeight: '64px',
+  borderBottom: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  padding: '0 24px',
+  backgroundColor: darkMode ? '#111827' : '#ffffff',
+  background: darkMode 
+    ? `linear-gradient(135deg, ${conservationColors.darkBg} 0%, #111827 100%)`
+    : `linear-gradient(135deg, ${conservationColors.wetlandGreen} 0%, ${conservationColors.primary} 100%)`,
+  color: '#ffffff'
+}}>
+  <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+    <button
+      onClick={() => setSidebarOpen(!sidebarOpen)}
+      style={{
+        padding: '8px',
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        border: 'none',
+        cursor: 'pointer',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: '6px',
+        color: '#ffffff'
+      }}
+    >
+      <svg style={{ width: '24px', height: '24px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+      </svg>
+    </button>
+    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      <span style={{ fontSize: '28px' }}>🌿</span>
+      <div>
+        <h1 style={{ fontSize: '20px', fontWeight: '700', margin: 0 }}>
+          WCPA Assistant  
+        </h1>
+        <div style={{ 
+          fontSize: '12px', 
+          color: 'rgba(255,255,255,0.8)',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0 24px',
-          backgroundColor: darkMode ? '#111827' : '#ffffff',
-          background: darkMode 
-            ? `linear-gradient(135deg, ${researchColors.darkBg} 0%, #111827 100%)`
-            : `linear-gradient(135deg, ${researchColors.primary} 0%, ${researchColors.deepBlue} 100%)`,
-          color: '#ffffff'
+          gap: '8px'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <button
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-              style={{
-                padding: '8px',
-                backgroundColor: 'rgba(255,255,255,0.1)',
-                border: 'none',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: '6px',
-                color: '#ffffff'
-              }}
-            >
-              <svg style={{ width: '24px', height: '24px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-            </button>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <span style={{ fontSize: '28px' }}>🔬</span>
-              <div>
-                <h1 style={{ fontSize: '20px', fontWeight: '700', margin: 0 }}>
-                  Research Assistant
-                </h1>
-                <div style={{ 
-                  fontSize: '12px', 
-                  color: 'rgba(255,255,255,0.8)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px'
-                }}>
-                  <span>Model: {getCurrentModelName()}</span>
-                  <span>•</span>
-                  <span>Session: {currentSessionId.substring(0, 8)}...</span>
-                </div>
-              </div>
-            </div>
-          </div>
+          <span>Model: Wetland Conservation AI</span>
+          <span>•</span>
+          <span>🌍 Powered by IWMI Research</span>
+        </div>
+      </div>
+    </div>
+  </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <button
               onClick={() => setShowSourcesPanel(!showSourcesPanel)}
@@ -974,7 +1031,7 @@ function App() {
                 color: '#ffffff'
               }}
             >
-              📚 Research Sources
+              📚 Conservation Sources
             </button>
             <button
               onClick={() => setDarkMode(!darkMode)}
@@ -1011,146 +1068,166 @@ function App() {
           gap: '16px',
           backgroundImage: darkMode 
             ? 'none' 
-            : 'radial-gradient(circle at 10% 20%, rgba(26, 117, 159, 0.05) 0%, transparent 20%), radial-gradient(circle at 90% 80%, rgba(24, 78, 119, 0.05) 0%, transparent 20%)'
+            : 'radial-gradient(circle at 10% 20%, rgba(64, 145, 108, 0.05) 0%, transparent 20%), radial-gradient(circle at 90% 80%, rgba(26, 117, 159, 0.05) 0%, transparent 20%)'
         }}>
-          {messages.map((message) => (
-            <div
-              key={message.id}
-              style={{
-                display: 'flex',
-                gap: '12px',
-                alignItems: 'flex-start',
-                justifyContent: message.isUser ? 'flex-end' : 'flex-start'
-              }}
-            >
-              {!message.isUser && (
-                <div style={{
-                  width: '36px',
-                  height: '36px',
-                  minWidth: '36px',
-                  borderRadius: '50%',
-                  backgroundColor: selectedModel === 'deepseek-v3' ? researchColors.primary : researchColors.deepBlue,
+          {messages.map((message) => {
+            const displayText = getMessageDisplayText(message);
+            const isTyping = !message.isUser && !message.isTypingComplete;
+            
+            return (
+              <div
+                key={message.id}
+                style={{
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#ffffff',
-                  fontWeight: '600',
-                  fontSize: '14px',
-                  boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-                }}>
-                  {getModelIcon(selectedModel)}
-                </div>
-              )}
-              
-              <div style={{ maxWidth: '70%', minWidth: '200px' }}>
-                <div style={{
-                  padding: '12px 16px',
-                  borderRadius: '12px',
-                  backgroundColor: message.isUser 
-                    ? researchColors.deepBlue
-                    : (darkMode ? '#374151' : '#ffffff'),
-                  color: message.isUser ? '#ffffff' : (darkMode ? '#e5e7eb' : '#111827'),
-                  boxShadow: darkMode ? 'none' : '0 2px 8px rgba(0,0,0,0.08)',
-                  border: message.isUser ? 'none' : `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`,
-                  fontSize: '14px',
-                  lineHeight: '1.6'
-                }}>
-                  {message.isUser ? message.text : renderFormattedText(message.text, darkMode)}
-                </div>
-                
-                {!message.isUser && message.sources && message.sources.length > 0 && (
+                  gap: '12px',
+                  alignItems: 'flex-start',
+                  justifyContent: message.isUser ? 'flex-end' : 'flex-start'
+                }}
+              >
+                {!message.isUser && (
                   <div style={{
-                    marginTop: '8px',
-                    padding: '12px',
-                    borderRadius: '8px',
-                    backgroundColor: darkMode ? '#1f2937' : '#f9fafb',
-                    fontSize: '12px',
-                    border: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`
+                    width: '36px',
+                    height: '36px',
+                    minWidth: '36px',
+                    borderRadius: '50%',
+                    backgroundColor: selectedModel === 'deepseek-v3' ? conservationColors.primary : conservationColors.deepBlue,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#ffffff',
+                    fontWeight: '600',
+                    fontSize: '14px',
+                    boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
                   }}>
-                    <div style={{ 
-                      display: 'flex', 
-                      justifyContent: 'space-between', 
-                      alignItems: 'center',
-                      marginBottom: '8px' 
+                    {getModelIcon(selectedModel)}
+                  </div>
+                )}
+                
+                <div style={{ maxWidth: '70%', minWidth: '200px' }}>
+                  <div style={{
+                    padding: '12px 16px',
+                    borderRadius: '12px',
+                    backgroundColor: message.isUser 
+                      ? conservationColors.deepBlue
+                      : (darkMode ? '#374151' : '#ffffff'),
+                    color: message.isUser ? '#ffffff' : (darkMode ? '#e5e7eb' : '#111827'),
+                    boxShadow: darkMode ? 'none' : '0 2px 8px rgba(0,0,0,0.08)',
+                    border: message.isUser ? 'none' : `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`,
+                    fontSize: '14px',
+                    lineHeight: '1.6',
+                    position: 'relative'
+                  }}>
+                    {message.isUser ? displayText : renderFormattedText(displayText, darkMode)}
+                    
+                    {/* Typing cursor for incomplete AI messages */}
+                    {isTyping && (
+                      <span style={{
+                        display: 'inline-block',
+                        width: '8px',
+                        height: '18px',
+                        backgroundColor: conservationColors.primary,
+                        marginLeft: '4px',
+                        animation: 'blink 1s infinite',
+                        verticalAlign: 'middle'
+                      }} />
+                    )}
+                  </div>
+                  
+                  {/* Show sources only when typing is complete */}
+                  {!message.isUser && message.isTypingComplete && message.sources && message.sources.length > 0 && (
+                    <div style={{
+                      marginTop: '8px',
+                      padding: '12px',
+                      borderRadius: '8px',
+                      backgroundColor: darkMode ? '#1f2937' : '#f9fafb',
+                      fontSize: '12px',
+                      border: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`
                     }}>
-                      <div style={{ fontWeight: '600', color: darkMode ? '#9ca3af' : '#6b7280' }}>
-                        📚 Research Sources ({message.sources.length})
-                      </div>
-                      <button
-                        onClick={() => showSources(message.sources)}
-                        style={{
-                          padding: '4px 8px',
-                          backgroundColor: 'transparent',
-                          border: `1px solid ${darkMode ? '#4b5563' : '#d1d5db'}`,
-                          borderRadius: '4px',
-                          fontSize: '11px',
-                          color: darkMode ? '#9ca3af' : '#6b7280',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        View Research Details
-                      </button>
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                      {message.sources.slice(0, 4).map((source, idx) => (
-                        <div key={idx} style={{
-                          padding: '4px 8px',
-                          backgroundColor: darkMode ? '#374151' : '#e5e7eb',
-                          borderRadius: '4px',
-                          fontSize: '11px',
-                          color: darkMode ? '#d1d5db' : '#4b5563'
-                        }}>
-                          {source.filename} (p{source.page})
+                      <div style={{ 
+                        display: 'flex', 
+                        justifyContent: 'space-between', 
+                        alignItems: 'center',
+                        marginBottom: '8px' 
+                      }}>
+                        <div style={{ fontWeight: '600', color: darkMode ? '#9ca3af' : '#6b7280' }}>
+                          📚 Conservation Sources ({message.sources.length})
                         </div>
-                      ))}
-                      {message.sources.length > 4 && (
-                        <div style={{
-                          padding: '4px 8px',
-                          backgroundColor: darkMode ? '#374151' : '#e5e7eb',
-                          borderRadius: '4px',
+                        <button
+                          onClick={() => showSources(message.sources)}
+                          style={{
+                            padding: '4px 8px',
+                            backgroundColor: 'transparent',
+                            border: `1px solid ${darkMode ? '#4b5563' : '#d1d5db'}`,
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            color: darkMode ? '#9ca3af' : '#6b7280',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          View Policy Details
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {message.sources.slice(0, 4).map((source, idx) => (
+                          <div key={idx} style={{
+                            padding: '4px 8px',
+                            backgroundColor: darkMode ? '#374151' : '#e5e7eb',
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            color: darkMode ? '#d1d5db' : '#4b5563'
+                          }}>
+                            {source.filename} (p{source.page})
+                          </div>
+                        ))}
+                        {message.sources.length > 4 && (
+                          <div style={{
+                            padding: '4px 8px',
+                            backgroundColor: darkMode ? '#374151' : '#e5e7eb',
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            color: darkMode ? '#9ca3af' : '#6b7280',
+                            fontStyle: 'italic'
+                          }}>
+                            +{message.sources.length - 4} more
+                          </div>
+                        )}
+                      </div>
+                      {message.retrievalStats && (
+                        <div style={{ 
+                          marginTop: '8px', 
+                          paddingTop: '8px', 
+                          borderTop: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`,
                           fontSize: '11px',
-                          color: darkMode ? '#9ca3af' : '#6b7280',
-                          fontStyle: 'italic'
+                          color: darkMode ? '#9ca3af' : '#6b7280'
                         }}>
-                          +{message.sources.length - 4} more
+                          Policy search: {message.retrievalStats.retrieved_chunks} chunks → {message.retrievalStats.reranked_chunks} reranked → {message.retrievalStats.final_chunks} used
                         </div>
                       )}
                     </div>
-                    {message.retrievalStats && (
-                      <div style={{ 
-                        marginTop: '8px', 
-                        paddingTop: '8px', 
-                        borderTop: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`,
-                        fontSize: '11px',
-                        color: darkMode ? '#9ca3af' : '#6b7280'
-                      }}>
-                        Research search: {message.retrievalStats.retrieved_chunks} chunks → {message.retrievalStats.reranked_chunks} reranked → {message.retrievalStats.final_chunks} used
-                      </div>
-                    )}
+                  )}
+                </div>
+
+                {message.isUser && (
+                  <div style={{
+                    width: '36px',
+                    height: '36px',
+                    minWidth: '36px',
+                    borderRadius: '50%',
+                    backgroundColor: conservationColors.deepBlue,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: '600',
+                    fontSize: '14px',
+                    color: '#ffffff',
+                    boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+                  }}>
+                    👤
                   </div>
                 )}
               </div>
-
-              {message.isUser && (
-                <div style={{
-                  width: '36px',
-                  height: '36px',
-                  minWidth: '36px',
-                  borderRadius: '50%',
-                  backgroundColor: researchColors.deepBlue,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: '600',
-                  fontSize: '14px',
-                  color: '#ffffff',
-                  boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-                }}>
-                  👤
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
 
           {isLoading && (
             <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
@@ -1158,7 +1235,7 @@ function App() {
                 width: '36px',
                 height: '36px',
                 borderRadius: '50%',
-                backgroundColor: selectedModel === 'deepseek-v3' ? researchColors.primary : researchColors.deepBlue,
+                backgroundColor: selectedModel === 'deepseek-v3' ? conservationColors.primary : conservationColors.deepBlue,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -1181,17 +1258,17 @@ function App() {
                 <span style={{ 
                   animation: 'bounce 1.4s infinite', 
                   animationDelay: '0s',
-                  color: researchColors.primary
+                  color: conservationColors.primary
                 }}>●</span>
                 <span style={{ 
                   animation: 'bounce 1.4s infinite', 
                   animationDelay: '0.2s',
-                  color: researchColors.secondary
+                  color: conservationColors.secondary
                 }}>●</span>
                 <span style={{ 
                   animation: 'bounce 1.4s infinite', 
                   animationDelay: '0.4s',
-                  color: researchColors.accent
+                  color: conservationColors.wetlandGreen
                 }}>●</span>
                 <span style={{ 
                   marginLeft: '8px',
@@ -1199,8 +1276,8 @@ function App() {
                   color: darkMode ? '#9ca3af' : '#6b7280'
                 }}>
                   {selectedModel === 'deepseek-v3' 
-                    ? 'DeepSeek analyzing research data...' 
-                    : 'GPT analyzing scientific data...'}
+                    ? 'DeepSeek analyzing conservation policies...' 
+                    : ' wetland research...'}
                 </span>
               </div>
             </div>
@@ -1208,118 +1285,194 @@ function App() {
 
           <div ref={messagesEndRef} />
         </div>
+      </div>
 
-        {/* Input Area */}
+      {/* Footer with IWMI Branding */}
+      <div style={{
+        position: 'fixed',
+        bottom: 0,
+        left: sidebarOpen ? '320px' : '0',
+        right: showSourcesPanel ? '400px' : '0',
+        padding: '8px 24px',
+        background: darkMode 
+          ? 'linear-gradient(to bottom, #0a234200 0%, #0a2342 100%)'
+          : 'linear-gradient(to bottom, #ffffff00 0%, #f0f9ff 100%)',
+        borderTop: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`,
+        transition: 'all 0.3s ease',
+        zIndex: 99,
+        backdropFilter: 'blur(8px)'
+      }}>
         <div style={{
-          padding: '16px 24px 24px',
-          borderTop: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`,
-          backgroundColor: darkMode ? '#111827' : '#ffffff'
+          maxWidth: '1200px',
+          margin: '0 auto',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '4px'
         }}>
           <div style={{
-            maxWidth: '800px',
-            margin: '0 auto',
-            display: 'flex',
-            gap: '12px',
-            alignItems: 'flex-end'
-          }}>
-            <div style={{ flex: 1, position: 'relative' }}>
-              <textarea
-                style={{
-                  width: '100%',
-                  minHeight: '56px',
-                  maxHeight: '200px',
-                  padding: '16px 16px 16px 48px',
-                  borderRadius: '12px',
-                  border: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`,
-                  backgroundColor: darkMode ? '#1f2937' : '#ffffff',
-                  color: darkMode ? '#f9fafb' : '#111827',
-                  fontSize: '14px',
-                  fontFamily: 'inherit',
-                  resize: 'none',
-                  outline: 'none',
-                  boxShadow: '0 2px 4px rgba(0,0,0,0.05)'
-                }}
-                placeholder={`Ask about research, conservation, or scientific analysis... (${getCurrentModelName()})`}
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={handleKeyDown}
-                disabled={isLoading || connectionStatus !== 'connected'}
-              />
-              <div style={{
-                position: 'absolute',
-                left: '16px',
-                top: '16px',
-                fontSize: '18px'
-              }}>
-                {getModelIcon(selectedModel)}
-              </div>
-            </div>
-            <button
-              onClick={handleSendMessage}
-              disabled={!inputText.trim() || isLoading || connectionStatus !== 'connected'}
-              style={{
-                width: '56px',
-                height: '56px',
-                flexShrink: 0,
-                borderRadius: '12px',
-                border: 'none',
-                backgroundColor: inputText.trim() && !isLoading && connectionStatus === 'connected' 
-                  ? (selectedModel === 'deepseek-v3' ? researchColors.primary : researchColors.deepBlue)
-                  : (darkMode ? '#374151' : '#e5e7eb'),
-                color: inputText.trim() && !isLoading && connectionStatus === 'connected' 
-                  ? '#ffffff' 
-                  : (darkMode ? '#9ca3af' : '#6b7280'),
-                cursor: inputText.trim() && !isLoading && connectionStatus === 'connected' 
-                  ? 'pointer' 
-                  : 'not-allowed',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 0.2s',
-                boxShadow: inputText.trim() && !isLoading && connectionStatus === 'connected' 
-                  ? `0 4px 12px ${selectedModel === 'deepseek-v3' ? researchColors.primary : researchColors.deepBlue}40`
-                  : 'none'
-              }}
-            >
-              <SendIcon 
-                disabled={!inputText.trim() || isLoading || connectionStatus !== 'connected'} 
-                isDark={darkMode}
-              />
-            </button>
-          </div>
-          <div style={{
-            textAlign: 'center',
             fontSize: '12px',
             color: darkMode ? '#9ca3af' : '#6b7280',
-            marginTop: '12px',
+            textAlign: 'center',
             display: 'flex',
-            justifyContent: 'center',
             alignItems: 'center',
             gap: '8px',
-            flexWrap: 'wrap'
+            flexWrap: 'wrap',
+            justifyContent: 'center'
           }}>
-            <span>Press Enter to send • Shift+Enter for new line</span>
+            
             <span>•</span>
-            <span>Query expansion: {useQueryExpansion ? 'ON' : 'OFF'}</span>
-            <span>•</span>
-            <span>Model: {getCurrentModelName()}</span>
-            {connectionStatus !== 'connected' && (
-              <button
-                onClick={checkConnection}
-                style={{
-                  padding: '2px 8px',
-                  backgroundColor: darkMode ? '#374151' : '#e5e7eb',
-                  border: 'none',
-                  borderRadius: '4px',
-                  fontSize: '11px',
-                  color: darkMode ? '#f9fafb' : '#111827',
-                  cursor: 'pointer'
-                }}
-              >
-                Reconnect to Research DB
-              </button>
-            )}
+            <span>🌱 WCPA Assistant - Wetland Conservation and Policy Advisory Assistant</span>
           </div>
+          <div style={{
+            fontSize: '11px',
+            color: darkMode ? '#6b7280' : '#9ca3af',
+            textAlign: 'center'
+          }}>
+            Evidence-Based Decisions for a Sustainable Future | Developed by{' '}
+            <a 
+              href="https://www.iwmi.cgiar.org" 
+              target="_blank" 
+              rel="noopener noreferrer"
+              style={{
+                color: conservationColors.primary,
+                textDecoration: 'none',
+                fontWeight: '500'
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.textDecoration = 'underline'}
+              onMouseLeave={(e) => e.currentTarget.style.textDecoration = 'none'}
+            >
+              International Water Management Institute (IWMI)
+            </a>
+          </div>
+        </div>
+      </div>
+
+      {/* Input Area */}
+      <div style={{
+        position: 'fixed',
+        bottom: '48px',
+        left: sidebarOpen ? '320px' : '0',
+        right: showSourcesPanel ? '400px' : '0',
+        padding: '16px 24px 24px',
+        background: darkMode 
+          ? 'linear-gradient(to top, #0a2342 0%, #0a234200 100%)'
+          : 'linear-gradient(to top, #ffffff 0%, #ffffff00 100%)',
+        backdropFilter: 'blur(8px)',
+        transition: 'all 0.3s ease',
+        zIndex: 100
+      }}>
+        <div style={{
+          maxWidth: '800px',
+          margin: '0 auto',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '12px',
+          backgroundColor: darkMode ? '#1f2937' : '#ffffff',
+          borderRadius: '9999px',
+          padding: '12px 16px',
+          border: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`,
+          boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
+          transition: 'all 0.2s'
+        }}>
+          {/* Left Icons */}
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button style={{
+              padding: '8px',
+              borderRadius: '50%',
+              border: 'none',
+              backgroundColor: 'transparent',
+              color: darkMode ? '#9ca3af' : '#6b7280',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              transition: 'all 0.2s'
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = darkMode ? '#374151' : '#f3f4f6'}
+            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+            title="Upload file"
+            >
+              📎
+            </button>
+
+          </div>
+
+          {/* Input Field */}
+          <input
+            type="text"
+            style={{
+              flex: 1,
+              border: 'none',
+              outline: 'none',
+              backgroundColor: 'transparent',
+              color: darkMode ? '#f9fafb' : '#111827',
+              fontSize: '14px',
+              fontFamily: 'inherit',
+              padding: '8px 0'
+            }}
+            placeholder="Start typing to talk with RAG Agent"
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={handleKeyDown}
+            disabled={isLoading || connectionStatus !== 'connected'}
+          />
+
+          {/* Send Button */}
+          <button
+            onClick={handleSendMessage}
+            disabled={!inputText.trim() || isLoading || connectionStatus !== 'connected'}
+            style={{
+              width: '55px',
+              height: '50px',
+              borderRadius: '70%',
+              border: 'none',
+              backgroundColor: inputText.trim() && !isLoading && connectionStatus === 'connected' 
+                ? conservationColors.primary
+                : (darkMode ? '#374151' : '#e5e7eb'),
+              color: inputText.trim() && !isLoading && connectionStatus === 'connected' 
+                ? '#ffffff' 
+                : (darkMode ? '#6b7280' : '#9ca3af'),
+              cursor: inputText.trim() && !isLoading && connectionStatus === 'connected' 
+                ? 'pointer' 
+                : 'not-allowed',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              transition: 'all 0.2s',
+              boxShadow: inputText.trim() && !isLoading && connectionStatus === 'connected'
+                ? `0 4px 12px ${conservationColors.primary}40`
+                : 'none',
+              transform: 'scale(1)'
+            }}
+            onMouseEnter={(e) => {
+              if (inputText.trim() && !isLoading && connectionStatus === 'connected') {
+                e.currentTarget.style.transform = 'scale(1.05)';
+                e.currentTarget.style.backgroundColor = conservationColors.secondary;
+              }
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'scale(1)';
+              if (inputText.trim() && !isLoading && connectionStatus === 'connected') {
+                e.currentTarget.style.backgroundColor = conservationColors.primary;
+              }
+            }}
+          >
+            <SendIcon 
+              disabled={!inputText.trim() || isLoading || connectionStatus !== 'connected'} 
+              isDark={darkMode}
+            />
+          </button>
+        </div>
+        
+        {/* Helper Text */}
+        <div style={{
+          textAlign: 'center',
+          fontSize: '12px',
+          color: darkMode ? '#9ca3af' : '#6b7280',
+          marginTop: '12px'
+        }}>
+          Press Enter to send • Shift+Enter for new line
         </div>
       </div>
 
@@ -1327,6 +1480,11 @@ function App() {
         @keyframes bounce {
           0%, 60%, 100% { transform: translateY(0); }
           30% { transform: translateY(-10px); }
+        }
+        
+        @keyframes blink {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0; }
         }
         
         /* Ensure SVG icons are visible */

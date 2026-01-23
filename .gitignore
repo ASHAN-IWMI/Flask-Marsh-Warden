@@ -1,3 +1,29 @@
-.env 
-token_working.py 
-node_modules/ 
+# Create .gitignore file
+cat > .gitignore << 'EOF'
+# Environment variables
+.env
+.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+env/
+
+# Node
+node_modules/
+build/
+dist/
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+
+# OS
+.DS_Store
+Thumbs.db
+EOF
